@@ -117,7 +117,7 @@ orm := mysql.ConnectDatabase("report", database, options,
 | `db.ConnectDatabase[*mysql.Engine](name, database)` | 显式传入的 `*goi.Database` | 按 Engine 查找已注册工厂，由工厂读取 Config；无需写入全局配置 |
 | `mysql.ConnectDatabase(name, provider, options...)` | 只需实现 `db.DBProvider` 的对象 | 不查注册表、不读取 Config，只合并显式 options |
 
-原生方言包把 `GetConfig` 集中在 factory 中，每次创建 Engine 只读取一次。`Connect` 校验连接名称和 Engine 后复用 factory，不再增加配置读取辅助层。泛型入口会校验工厂返回值是否符合指定的 Engine 类型，不会根据泛型参数自动切换方言。
+原生方言包在 factory 中检查空配置，再调用 `database.Config.Get`，每次创建 Engine 只读取一次。`Connect` 校验连接名称和 Engine 后复用 factory，不再增加配置读取辅助层。泛型入口会校验工厂返回值是否符合指定的 Engine 类型，不会根据泛型参数自动切换方言。
 
 Kingbase 和 SeaBoxSQL 是模式路由入口，不属于上表的五个原生方言包。它们的 `ConnectDatabase(name, database)` 接收 `*goi.Database`，读取各自的 Config，再调用所选方言包的低层构造方法，详见文末对应说明。
 
@@ -125,7 +125,7 @@ Kingbase 和 SeaBoxSQL 是模式路由入口，不属于上表的五个原生方
 
 五个原生方言包都提供实现 `goi.DatabaseConfig` 的 Config，值和指针均可赋给 `goi.Database.Config`，也可使用其它能向对应目标写入配置的实现：
 
-| 配置类型 | GetConfig 的写入目标 |
+| 配置类型 | Get 的写入目标 |
 | --- | --- |
 | `mysql.Config` | `*mysql.Config` |
 | `postgres.Config` | `*postgres.Config` |
@@ -141,7 +141,7 @@ type Config struct {
 }
 ```
 
-`GetConfig` 接收非 nil 的本包 `*Config`，按值复制配置，策略对象仍使用原引用；目标无效时返回错误。nil 配置或 nil 配置指针保留默认策略；factory 读取失败时会在获取连接池前原样 panic。配置类型应与使用的 ORM 包对应，不能把 `postgres.Config` 当作 `mysql.Config` 使用。
+`Get` 接收非 nil 的本包 `*Config`，按值复制配置，策略对象仍使用原引用；目标无效时返回错误。Config 接口为 nil 时保留默认策略；不要传入带类型的 nil 配置指针。factory 读取失败时会在获取连接池前原样 panic。配置类型应与使用的 ORM 包对应，不能把 `postgres.Config` 当作 `mysql.Config` 使用。
 
 例如，已导入 MySQL SQL 驱动并准备好 `dsn` 后，为一个连接指定列标签：
 
@@ -206,7 +206,7 @@ type Config struct {
 	EngineOptions db.EngineOptions
 }
 
-func (config Config) GetConfig(target any) error {
+func (config Config) Get(target any) error {
 	value, ok := target.(*Config)
 	if !ok || value == nil {
 		return fmt.Errorf("custommysql: target must be a non-nil *Config, got %T", target)
@@ -224,8 +224,10 @@ func init() {
 
 func factory(name string, database *goi.Database) db.Engine {
 	var config Config
-	if err := database.GetConfig(&config); err != nil {
-		panic(err)
+	if database.Config != nil {
+		if err := database.Config.Get(&config); err != nil {
+			panic(err)
+		}
 	}
 	return ConnectDatabase(name, database, config.EngineOptions)
 }
@@ -294,17 +296,17 @@ func (engine *Engine) QueryContext(ctx context.Context, query string, args ...an
 
 #### 配置接口与策略覆盖
 
-`goi.Database.Config` 的类型为 `goi.DatabaseConfig`，默认为 nil；配置对象须实现 `GetConfig(target any) error`，不能直接赋入未实现该方法的普通结构体。`Database.GetConfig(target)` 委托配置对象写入目标；配置为 nil 或 nil 配置指针时，不修改目标已有的默认值。`Database.DB()` 不参与配置读取。
+`goi.Database.Config` 的类型为 `goi.DatabaseConfig`，默认为 nil；配置对象须实现 `Get(target any) error`，不能直接赋入未实现该方法的普通结构体。调用方通过 `database.Config != nil` 判断是否读取，再调用 `database.Config.Get(&config)`；未配置时直接使用 nil，不要传入带类型的 nil 指针。内置 Config 的 `Get` 使用值接收者，通过 nil 配置指针调用时可能在进入方法体前 panic，不属于目标参数校验返回的错误。`Database` 不提供配置读取包装方法，`Database.DB()` 也不参与配置读取。
 
 上面的 Config 实现以下接口，由配置对象校验目标类型并写入数据：
 
 ```go
 type DatabaseConfig interface {
-	GetConfig(target any) error
+	Get(target any) error
 }
 ```
 
-`DBProvider` 只提供 `DB()`，没有配置读取能力。因此 factory 先调用 `database.GetConfig(&config)`，再把 `config.EngineOptions` 传给低层 `ConnectDatabase`。`Connect` 直接复用本包 factory；该 factory 的正常返回值固定为本包 `*Engine`。
+`DBProvider` 只提供 `DB()`，没有配置读取能力。因此 factory 先判空并调用 `database.Config.Get(&config)`，再把 `config.EngineOptions` 传给低层 `ConnectDatabase`。`Connect` 直接复用本包 factory；该 factory 的正常返回值固定为本包 `*Engine`。
 
 应用在创建连接或 ORM 实例前设置配置；不设置 Config 时沿用默认规则：
 
@@ -318,7 +320,7 @@ database.Config = custommysql.Config{
 
 `target` 使用 any，但目标类型和写入规则由具体配置实现决定。本例只接受非 nil 的 `*Config`，读取错误会在获取连接池前 panic；额外约束也应由实现校验并返回错误。通过通用连接入口会调用注册工厂；直接调用此示例的 `custommysql.ConnectDatabase` 时，应显式传入 `EngineOptions`。
 
-配置应在连接或创建 Engine 前完成，不要在运行期间修改共享对象。核心不反射复制配置字段；本例只复制 Config 结构体，不深复制其中的接口、指针或 map，构造函数保存的策略引用仍由实现者管理。只有调用了 `GetConfig` 的 ORM 才会使用该配置。
+配置应在连接或创建 Engine 前完成，不要在运行期间修改共享对象。核心不反射复制配置字段；本例只复制 Config 结构体，不深复制其中的接口、指针或 map，构造函数保存的策略引用仍由实现者管理。只有调用了 `Config.Get` 的 ORM 才会使用该配置。
 
 ### 2. 复用公共工具完成模型查询
 
@@ -469,7 +471,7 @@ func run() error {
 db.Connect[*custommysql.Engine]("default")
   └─ 读取 goi.Settings.Databases["default"]
      └─ db.ConnectDatabase：按 Database.Engine 查找工厂
-        └─ factory：GetConfig 读取一次连接配置
+        └─ factory：判空后通过 Config.Get 读取一次连接配置
            └─ custommysql.ConnectDatabase：合并默认策略与连接选项
               ├─ database.DB()：首次创建、以后复用 *sql.DB 连接池
               └─ 返回新的 Engine，保存本次选定的策略引用
@@ -768,7 +770,7 @@ Goi 服务的正常停机顺序为：停止 HTTP 监听并等待在途请求、�
 | 扩展点 | 参考文件 | 实现重点 |
 | --- | --- | --- |
 | 模型与表配置 | [mysql/model.go](mysql/model.go) | 定义自己的模型接口、Schema、表名和迁移选项；这些不是 `db.Engine` 的要求 |
-| 连接级配置 | [mysql/config.go](mysql/config.go) | 定义 Config，实现 GetConfig 将配置写入指定目标 |
+| 连接级配置 | [mysql/config.go](mysql/config.go) | 定义 Config，实现 Get 将配置写入指定目标 |
 | 注册与连接构造 | [mysql/connect.go](mysql/connect.go) | 工厂统一读取 Config；Connect 检查名称后复用工厂；ConnectDatabase 获取连接池并合并显式策略 |
 | ORM 操作与事务 | [mysql/engine.go](mysql/engine.go) | 管理 Engine 状态；解析模型、构建 SQL；统一执行入口和事务分派 |
 | 三个策略的默认值与配置入口 | [mysql/column.go](mysql/column.go)、[mysql/identifier.go](mysql/identifier.go)、[mysql/placeholder.go](mysql/placeholder.go) | 包级默认配置与实例级策略对象分离 |
@@ -805,9 +807,9 @@ Goi 服务的正常停机顺序为：停止 HTTP 监听并等待在途请求、�
 
 ### Kingbase 按兼容模式选择方言
 
-Kingbase 的 `Connect` 和注册工厂均调用 `kingbase.ConnectDatabase(name, database)`，由这个路由入口通过 `database.GetConfig(&config)` 读取一次配置。它接收 `*goi.Database`，不同于原生方言包只使用 DBProvider 和显式选项的低层构造入口。
+Kingbase 的 `Connect` 和注册工厂均调用 `kingbase.ConnectDatabase(name, database)`，由这个路由入口判空后通过 `database.Config.Get(&config)` 读取一次配置。它接收 `*goi.Database`，不同于原生方言包只使用 DBProvider 和显式选项的低层构造入口。
 
-`kingbase.Config` 值和指针均实现 `goi.DatabaseConfig`；也可使用其它能向 `*kingbase.Config` 写入配置的实现。读取错误会在获取连接池前 panic；nil 配置、nil 配置指针和空 Mode 均按 PostgreSQL 模式处理。Mode 描述服务端已启用的模式，不负责切换服务端设置。
+`kingbase.Config` 值和非 nil 指针均实现 `goi.DatabaseConfig`；也可使用其它能向 `*kingbase.Config` 写入配置的实现。读取错误会在获取连接池前 panic；nil 配置或空 Mode 均按 PostgreSQL 模式处理，不接受 nil 配置指针。Mode 描述服务端已启用的模式，不负责切换服务端设置。
 
 Mode 的字符串值为 `postgres`、`mysql`、`oracle`、`sqlserver`，与对应数据库包的 `driverName` 一致，不直接作为服务端参数使用。
 
@@ -868,9 +870,9 @@ func connectKingbase(dsn string) *mysql.Engine {
 
 ### SeaBoxSQL 按兼容模式选择方言
 
-SeaBoxSQL 的 `Connect` 和注册工厂均调用 `seaboxsql.ConnectDatabase(name, database)`，通过 `database.GetConfig(&config)` 读取一次配置，再创建所选方言的 Engine。该入口接收 `*goi.Database`，不直接接收 DBProvider 或实例选项。
+SeaBoxSQL 的 `Connect` 和注册工厂均调用 `seaboxsql.ConnectDatabase(name, database)`，判空后通过 `database.Config.Get(&config)` 读取一次配置，再创建所选方言的 Engine。该入口接收 `*goi.Database`，不直接接收 DBProvider 或实例选项。
 
-`seaboxsql.Config` 值和指针均实现 `goi.DatabaseConfig`；也可使用其它能向 `*seaboxsql.Config` 写入配置的实现。读取错误会在获取连接池前原样 panic；nil 配置、nil 配置指针和空 Mode 均默认选择 PostgreSQL 方言。
+`seaboxsql.Config` 值和非 nil 指针均实现 `goi.DatabaseConfig`；也可使用其它能向 `*seaboxsql.Config` 写入配置的实现。读取错误会在获取连接池前原样 panic；nil 配置或空 Mode 均默认选择 PostgreSQL 方言，不接受 nil 配置指针。
 
 Mode 只选择 ORM 方言，不修改服务端兼容模式，也不选择 SQL 驱动。应根据目标实例已启用的模式选择 `postgres`、`mysql` 或 `oracle`，不支持 `sqlserver`。
 

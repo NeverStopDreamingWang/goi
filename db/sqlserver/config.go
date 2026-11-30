@@ -14,9 +14,9 @@ type Config struct {
 	EngineOptions db.EngineOptions
 }
 
-// GetConfig 将配置浅复制到非 nil 的 *Config，策略接口保留原对象引用。
+// Get 将配置浅复制到非 nil 的 *Config，策略接口保留原对象引用。
 // 目标为 nil 或类型不匹配时返回本地化错误。
-func (config Config) GetConfig(target any) error {
+func (config Config) Get(target any) error {
 	result, ok := target.(*Config)
 	if target == nil || ok && result == nil {
 		return errors.New(i18n.T("params.params_is_not_null", map[string]any{"name": "target"}))

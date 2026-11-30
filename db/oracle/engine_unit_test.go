@@ -24,13 +24,13 @@ type connectionConfigProvider struct {
 	target any
 }
 
-func (provider *connectionConfigProvider) GetConfig(target any) error {
+func (provider *connectionConfigProvider) Get(target any) error {
 	provider.calls++
 	provider.target = target
 	if provider.err != nil {
 		return provider.err
 	}
-	return provider.config.GetConfig(target)
+	return provider.config.Get(target)
 }
 
 func configuredTestEntry(t *testing.T, entry string, manager *goi.Database) *Engine {
@@ -66,14 +66,12 @@ func TestConnectionConfigFormsUseBothEntrypoints(t *testing.T) {
 		IdentifierQuoter:  &quoter,
 		ColumnParser:      &column,
 	}}
-	var typedNil *Config
 	tests := []struct {
 		name   string
 		config goi.DatabaseConfig
 		want   db.EngineOptions
 	}{
 		{"nil", nil, defaults},
-		{"typed_nil", typedNil, defaults},
 		{"empty_value", Config{}, defaults},
 		{"empty_pointer", &Config{}, defaults},
 		{"value", custom, custom.EngineOptions},
@@ -252,7 +250,7 @@ func TestLowLevelConnectDatabaseDoesNotReadConfig(t *testing.T) {
 	}
 }
 
-func TestConfigGetConfigValidatesTargetAndShallowCopies(t *testing.T) {
+func TestConfigGetValidatesTargetAndShallowCopies(t *testing.T) {
 	quoter := db.NewIdentifierQuoter("<", ">")
 	parser := db.NewPlaceholderParser(":config")
 	column := db.NewColumnParser("column", "sql_type")
@@ -262,17 +260,17 @@ func TestConfigGetConfigValidatesTargetAndShallowCopies(t *testing.T) {
 		ColumnParser:      &column,
 	}}
 	for _, target := range []any{nil, (*Config)(nil), Config{}, new(int)} {
-		if err := config.GetConfig(target); err == nil {
-			t.Fatalf("GetConfig(%T) accepted an invalid target", target)
+		if err := config.Get(target); err == nil {
+			t.Fatalf("Get(%T) accepted an invalid target", target)
 		}
 	}
 	var target Config
-	if err := config.GetConfig(&target); err != nil {
+	if err := config.Get(&target); err != nil {
 		t.Fatal(err)
 	}
 	if target.EngineOptions.PlaceholderParser != &parser || target.EngineOptions.IdentifierQuoter != &quoter ||
 		target.EngineOptions.ColumnParser != &column {
-		t.Fatal("GetConfig did not preserve strategy object references")
+		t.Fatal("Get did not preserve strategy object references")
 	}
 	target.EngineOptions = db.EngineOptions{}
 	if config.EngineOptions.PlaceholderParser != &parser || config.EngineOptions.IdentifierQuoter != &quoter ||

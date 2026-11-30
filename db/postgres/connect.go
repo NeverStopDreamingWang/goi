@@ -16,8 +16,11 @@ func init() {
 // factory 读取连接配置并创建引擎，配置错误在创建连接池前原样 panic。
 func factory(UseDatabases string, database *goi.Database) db.Engine {
 	var config Config
-	if err := database.GetConfig(&config); err != nil {
-		panic(err)
+	// 空配置保留默认值，具体配置通过 Config.Get 读取。
+	if database.Config != nil {
+		if err := database.Config.Get(&config); err != nil {
+			panic(err)
+		}
 	}
 	return ConnectDatabase(UseDatabases, database, config.EngineOptions)
 }

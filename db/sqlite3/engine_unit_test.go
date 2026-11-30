@@ -339,7 +339,7 @@ func TestStrategySettersIgnoreNil(t *testing.T) {
 
 type connectionConfigProvider func(target any) error
 
-func (provider connectionConfigProvider) GetConfig(target any) error { return provider(target) }
+func (provider connectionConfigProvider) Get(target any) error { return provider(target) }
 
 type configuredTestEntrypoint struct {
 	name string
@@ -383,7 +383,6 @@ func newConfiguredTestManager(t *testing.T, config goi.DatabaseConfig) (*goi.Dat
 func TestConnectionConfigFormsAndEntrypoints(t *testing.T) {
 	localParser := &engineTestPlaceholderParser{}
 	localConfig := Config{EngineOptions: db.EngineOptions{PlaceholderParser: localParser}}
-	var typedNil *Config
 	for _, entry := range configuredTestEntrypoints() {
 		t.Run(entry.name, func(t *testing.T) {
 			for _, test := range []struct {
@@ -394,7 +393,6 @@ func TestConnectionConfigFormsAndEntrypoints(t *testing.T) {
 				{"nil", nil, GetPlaceholderParser()},
 				{"value", localConfig, localParser},
 				{"pointer", &localConfig, localParser},
-				{"typed_nil", typedNil, GetPlaceholderParser()},
 			} {
 				t.Run(test.name, func(t *testing.T) {
 					manager, _, calls := newConfiguredTestManager(t, test.config)
@@ -535,7 +533,7 @@ func TestConnectDatabaseDoesNotReadConnectionConfig(t *testing.T) {
 	}
 }
 
-func TestConfigGetConfigCopiesStrategiesWithoutChangingSource(t *testing.T) {
+func TestConfigGetCopiesStrategiesWithoutChangingSource(t *testing.T) {
 	placeholder := &engineTestPlaceholderParser{}
 	quoter := db.NewIdentifierQuoter("<", ">")
 	column := precedenceColumnParser{columnName: "copied_name"}
@@ -554,7 +552,7 @@ func TestConfigGetConfigCopiesStrategiesWithoutChangingSource(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			var target Config
-			if err := test.provider.GetConfig(&target); err != nil {
+			if err := test.provider.Get(&target); err != nil {
 				t.Fatal(err)
 			}
 			if !reflect.DeepEqual(target, original) || target.EngineOptions.PlaceholderParser != placeholder ||
@@ -569,7 +567,7 @@ func TestConfigGetConfigCopiesStrategiesWithoutChangingSource(t *testing.T) {
 	}
 }
 
-func TestConfigGetConfigRejectsInvalidTargets(t *testing.T) {
+func TestConfigGetRejectsInvalidTargets(t *testing.T) {
 	var typedNil *Config
 	for _, test := range []struct {
 		name   string
@@ -582,9 +580,9 @@ func TestConfigGetConfigRejectsInvalidTargets(t *testing.T) {
 		{"non_pointer", Config{}, false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			err := (Config{}).GetConfig(test.target)
+			err := (Config{}).Get(test.target)
 			if err == nil {
-				t.Fatal("GetConfig accepted an invalid target")
+				t.Fatal("Get accepted an invalid target")
 			}
 			want := i18n.T("db.config_type_is_not_match", map[string]any{
 				"engine": driverName,
@@ -594,7 +592,7 @@ func TestConfigGetConfigRejectsInvalidTargets(t *testing.T) {
 				want = i18n.T("params.params_is_not_null", map[string]any{"name": "target"})
 			}
 			if err.Error() != want {
-				t.Fatalf("GetConfig error=%q, want %q", err, want)
+				t.Fatalf("Get error=%q, want %q", err, want)
 			}
 		})
 	}

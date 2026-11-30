@@ -24,22 +24,25 @@ func factory(name string, database *goi.Database) db.Engine {
 //
 // 参数:
 //   - name: string 连接配置名称
-//   - database: *goi.Database 非 nil 的连接管理器，通过 GetConfig 读取配置
+//   - database: *goi.Database 非 nil 的连接管理器，通过 Config.Get 读取配置
 //
 // 返回:
 //   - db.Engine: Mode 对应的 postgres、mysql 或 oracle 引擎
 //
 // 说明:
 //   - 不校验 Engine 名称；底层连接仍由 database.DB() 提供，不切换驱动
-//   - nil 配置、nil 配置指针或空 Mode 使用 PostgreSQL 方言，不修改服务端模式
+//   - nil 配置或空 Mode 使用 PostgreSQL 方言；不要传入 nil 配置指针，不修改服务端模式
 //   - 配置读取失败或模式未知时，在获取连接池前 panic
 //   - 占位符、标识符和列解析器均继承所选方言，连接级非 nil 策略优先覆盖
 //   - 兼容模式不保证驱动参数格式相同；实际驱动有差异时通过 EngineOptions 覆盖
 //   - 模型和校验使用所选方言包；具体 SeaBoxSQL 版本及驱动兼容性需自行验证
 func ConnectDatabase(name string, database *goi.Database) db.Engine {
 	var config Config
-	if err := database.GetConfig(&config); err != nil {
-		panic(err)
+	// 空配置保留默认值，具体配置通过 Config.Get 读取。
+	if database.Config != nil {
+		if err := database.Config.Get(&config); err != nil {
+			panic(err)
+		}
 	}
 	switch config.Mode {
 	case "", ModePostgreSQL:

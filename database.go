@@ -2,7 +2,6 @@ package goi
 
 import (
 	"database/sql"
-	"reflect"
 	"sync"
 )
 
@@ -10,7 +9,8 @@ type DBConnectFunc func() *sql.DB
 
 // DatabaseConfig 将数据库专属配置写入指定目标，目标类型由实现校验。
 type DatabaseConfig interface {
-	GetConfig(target any) error
+	// Get 将配置写入目标，目标类型和写入规则由实现决定。
+	Get(target any) error
 }
 
 // Database 数据库连接管理器
@@ -22,6 +22,7 @@ type DatabaseConfig interface {
 //
 // 说明:
 //   - Config 不参与连接池管理，应在初始化 ORM 前设置，使用期间不要修改共享配置
+//   - 配置由调用方判空后通过 Config.Get 读取；未配置时使用 nil，不要传入带类型的 nil 指针
 //   - Close 后再次调用 DB 会重新创建连接池
 type Database struct {
 	Engine  string
@@ -29,19 +30,6 @@ type Database struct {
 	Connect func(Engine string) *sql.DB // 使用时自动连接
 	db      *sql.DB
 	mu      sync.RWMutex
-}
-
-// GetConfig 委托配置对象写入原始目标，错误原样返回。
-// Config 为 nil 或 nil 指针时保留目标默认值；不复制字段或深拷贝共享策略。
-func (database *Database) GetConfig(target any) error {
-	if database.Config == nil {
-		return nil
-	}
-	value := reflect.ValueOf(database.Config)
-	if value.Kind() == reflect.Ptr && value.IsNil() {
-		return nil
-	}
-	return database.Config.GetConfig(target)
 }
 
 // DB 获取数据库连接实例

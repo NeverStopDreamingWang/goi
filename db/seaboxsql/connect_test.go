@@ -177,7 +177,7 @@ func routeCases() []routeCase {
 
 type routeConfigProvider func(any) error
 
-func (provider routeConfigProvider) GetConfig(target any) error { return provider(target) }
+func (provider routeConfigProvider) Get(target any) error { return provider(target) }
 
 func TestCompatibilityRoutesKeepPhysicalDriverAndPool(t *testing.T) {
 	for _, test := range routeCases() {
@@ -185,7 +185,7 @@ func TestCompatibilityRoutesKeepPhysicalDriverAndPool(t *testing.T) {
 			configCalls := 0
 			manager, recorder := newRouteManager(t, routeConfigProvider(func(target any) error {
 				configCalls++
-				return (Config{Mode: test.mode}).GetConfig(target)
+				return (Config{Mode: test.mode}).Get(target)
 			}))
 			registerRouteManager(t, manager)
 			first, second := test.connect(t.Name()), Connect(t.Name())
@@ -236,8 +236,7 @@ func TestMySQLCompatibilityExpandsWhereInParameters(t *testing.T) {
 }
 
 func TestConfigFormsAndDefaultMode(t *testing.T) {
-	var typedNil *Config
-	for _, config := range []goi.DatabaseConfig{nil, Config{}, &Config{}, typedNil} {
+	for _, config := range []goi.DatabaseConfig{nil, Config{}, &Config{}} {
 		manager, recorder := newRouteManager(t, config)
 		if engine := ConnectDatabase("default", manager); reflect.TypeOf(engine) != reflect.TypeOf((*postgres.Engine)(nil)) || recorder.poolCalls != 1 {
 			t.Fatalf("config %T returned %T, pool calls=%d", config, engine, recorder.poolCalls)
@@ -421,9 +420,9 @@ func TestConnectEntryValidation(t *testing.T) {
 	})
 }
 
-func TestConfigGetConfigValidatesTargetAndCopiesStrategyReferences(t *testing.T) {
+func TestConfigGetValidatesTargetAndCopiesStrategyReferences(t *testing.T) {
 	for _, target := range []any{nil, (*Config)(nil), Config{}, new(string)} {
-		if err := (Config{}).GetConfig(target); err == nil {
+		if err := (Config{}).Get(target); err == nil {
 			t.Fatalf("accepted target %T", target)
 		}
 	}
@@ -433,7 +432,7 @@ func TestConfigGetConfigValidatesTargetAndCopiesStrategyReferences(t *testing.T)
 	}}
 	for _, provider := range []goi.DatabaseConfig{source, &source} {
 		var target Config
-		if err := provider.GetConfig(&target); err != nil {
+		if err := provider.Get(&target); err != nil {
 			t.Fatal(err)
 		}
 		if !reflect.DeepEqual(target, source) || target.EngineOptions.PlaceholderParser != parser ||

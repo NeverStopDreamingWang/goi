@@ -16,8 +16,11 @@ func init() {
 // factory 读取连接配置并创建 MySQL 操作实例，配置错误在创建连接池前原样 panic。
 func factory(UseDatabases string, database *goi.Database) db.Engine {
 	var config Config
-	if err := database.GetConfig(&config); err != nil {
-		panic(err)
+	// 空配置保留默认值，具体配置通过 Config.Get 读取。
+	if database.Config != nil {
+		if err := database.Config.Get(&config); err != nil {
+			panic(err)
+		}
 	}
 	return ConnectDatabase(UseDatabases, database, config.EngineOptions)
 }
@@ -62,7 +65,7 @@ func ConnectDatabase(name string, database db.DBProvider, options ...db.EngineOp
 //
 // 说明:
 //   - 配置不存在或数据库引擎不匹配时 panic
-//   - 通过 GetConfig 读取连接级 EngineOptions；读取失败时原样 panic，不打开连接池
+//   - 通过 Config.Get 读取连接级 EngineOptions；读取失败时原样 panic，不打开连接池
 //   - 驱动和解析配置的要求与 ConnectDatabase 相同
 func Connect(UseDatabases string) *Engine {
 	database, ok := goi.Settings.Databases[UseDatabases]

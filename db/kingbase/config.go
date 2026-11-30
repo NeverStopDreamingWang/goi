@@ -25,7 +25,7 @@ type Config struct {
 	EngineOptions db.EngineOptions  // 当前连接的策略，非 nil 字段覆盖数据库包级配置
 }
 
-// GetConfig 将配置写入目标
+// Get 将配置写入目标
 //
 // 参数:
 //   - target: any 非 nil 的 *Config
@@ -35,7 +35,7 @@ type Config struct {
 //
 // 说明:
 //   - 按值复制配置，策略接口仍引用原对象，不做深拷贝
-func (config Config) GetConfig(target any) error {
+func (config Config) Get(target any) error {
 	result, ok := target.(*Config)
 	if target == nil || ok && result == nil {
 		return errors.New(i18n.T("params.params_is_not_null", map[string]any{"name": "target"}))

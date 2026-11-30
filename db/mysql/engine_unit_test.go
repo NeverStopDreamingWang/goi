@@ -203,7 +203,7 @@ func TestConnectRejectsMismatchedEngine(t *testing.T) {
 
 type connectionConfigProvider func(any) error
 
-func (provider connectionConfigProvider) GetConfig(target any) error { return provider(target) }
+func (provider connectionConfigProvider) Get(target any) error { return provider(target) }
 
 type configEntryPoint struct {
 	name    string
@@ -239,11 +239,10 @@ func TestConnectReadsConnectionConfig(t *testing.T) {
 		IdentifierQuoter:  &quoter,
 		ColumnParser:      &column,
 	}}
-	var typedNil *Config
 	providerCalls := 0
 	provider := connectionConfigProvider(func(target any) error {
 		providerCalls++
-		return config.GetConfig(target)
+		return config.Get(target)
 	})
 	for _, entry := range configEntryPoints(t) {
 		t.Run(entry.name, func(t *testing.T) {
@@ -253,7 +252,6 @@ func TestConnectReadsConnectionConfig(t *testing.T) {
 				want   db.EngineOptions
 			}{
 				{"nil", nil, defaults},
-				{"typed_nil", typedNil, defaults},
 				{"empty", Config{}, defaults},
 				{"value", config, config.EngineOptions},
 				{"pointer", &config, config.EngineOptions},
@@ -276,7 +274,7 @@ func TestConnectReadsConnectionConfig(t *testing.T) {
 						t.Fatalf("options=%#v, pool calls=%d", got, poolCalls)
 					}
 					if form.name == "provider" && providerCalls != before+1 {
-						t.Fatalf("GetConfig calls=%d, want 1", providerCalls-before)
+						t.Fatalf("Get calls=%d, want 1", providerCalls-before)
 					}
 				})
 			}
@@ -332,7 +330,7 @@ func TestLowLevelConnectDatabaseDoesNotReadConfig(t *testing.T) {
 	}
 }
 
-func TestConfigGetConfig(t *testing.T) {
+func TestConfigGet(t *testing.T) {
 	placeholder := db.NewPlaceholderParser(":v")
 	quoter := db.NewIdentifierQuoter("<", ">")
 	column := db.NewColumnParser("column", "sql_type")
@@ -340,12 +338,12 @@ func TestConfigGetConfig(t *testing.T) {
 		IdentifierQuoter: &quoter, ColumnParser: &column}}
 	for _, provider := range []goi.DatabaseConfig{source, &source} {
 		var target Config
-		if err := provider.GetConfig(&target); err != nil {
+		if err := provider.Get(&target); err != nil {
 			t.Fatal(err)
 		}
 		if target.EngineOptions.PlaceholderParser != &placeholder ||
 			target.EngineOptions.IdentifierQuoter != &quoter || target.EngineOptions.ColumnParser != &column {
-			t.Fatal("GetConfig did not preserve shared strategy references")
+			t.Fatal("Get did not preserve shared strategy references")
 		}
 		target.EngineOptions = db.EngineOptions{}
 		if source.EngineOptions.ColumnParser != &column {
@@ -354,7 +352,7 @@ func TestConfigGetConfig(t *testing.T) {
 	}
 	var typedNil *Config
 	for _, target := range []any{nil, typedNil, new(string), Config{}} {
-		err := source.GetConfig(target)
+		err := source.Get(target)
 		want := i18n.T("db.config_type_is_not_match", map[string]any{
 			"engine": driverName, "type": fmt.Sprintf("%T", target),
 		})
@@ -362,7 +360,7 @@ func TestConfigGetConfig(t *testing.T) {
 			want = i18n.T("params.params_is_not_null", map[string]any{"name": "target"})
 		}
 		if err == nil || err.Error() != want {
-			t.Fatalf("GetConfig(%T) = %v, want %q", target, err, want)
+			t.Fatalf("Get(%T) = %v, want %q", target, err, want)
 		}
 	}
 }

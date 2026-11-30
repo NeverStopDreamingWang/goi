@@ -283,7 +283,6 @@ func TestCompatibilityModeValues(t *testing.T) {
 }
 
 func TestConfigFormsAndDefaultMode(t *testing.T) {
-	var typedNil *Config
 	tests := []struct {
 		name   string
 		config goi.DatabaseConfig
@@ -293,7 +292,6 @@ func TestConfigFormsAndDefaultMode(t *testing.T) {
 		{"value", Config{}, reflect.TypeOf((*postgres.Engine)(nil))},
 		{"postgres_string", Config{Mode: "postgres"}, reflect.TypeOf((*postgres.Engine)(nil))},
 		{"pointer", &Config{}, reflect.TypeOf((*postgres.Engine)(nil))},
-		{"typed_nil", typedNil, reflect.TypeOf((*postgres.Engine)(nil))},
 		{"pointer_mode", &Config{Mode: ModeOracle}, reflect.TypeOf((*oracle.Engine)(nil))},
 	}
 	for _, test := range tests {
@@ -396,7 +394,7 @@ func TestCompatibilityRoutesInheritSharedColumnParser(t *testing.T) {
 
 type routeConfigProvider func(target any) error
 
-func (provider routeConfigProvider) GetConfig(target any) error { return provider(target) }
+func (provider routeConfigProvider) Get(target any) error { return provider(target) }
 
 func TestCustomConfigProviderSelectsEachCompatibilityMode(t *testing.T) {
 	for _, test := range routeCases() {
@@ -446,7 +444,7 @@ func TestUnknownModeFailsBeforeOpeningPool(t *testing.T) {
 	}
 }
 
-func TestConfigGetConfigCopiesWithoutChangingSource(t *testing.T) {
+func TestConfigGetCopiesWithoutChangingSource(t *testing.T) {
 	placeholder := &routePlaceholderParser{}
 	quoter := db.NewIdentifierQuoter("<", ">")
 	column := db.NewColumnParser("column", "sql_type")
@@ -468,7 +466,7 @@ func TestConfigGetConfigCopiesWithoutChangingSource(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			var target Config
-			if err := test.provider.GetConfig(&target); err != nil {
+			if err := test.provider.Get(&target); err != nil {
 				t.Fatal(err)
 			}
 			if !reflect.DeepEqual(target, original) || target.EngineOptions.PlaceholderParser != placeholder ||
@@ -484,7 +482,7 @@ func TestConfigGetConfigCopiesWithoutChangingSource(t *testing.T) {
 	}
 }
 
-func TestConfigGetConfigRejectsInvalidTargets(t *testing.T) {
+func TestConfigGetRejectsInvalidTargets(t *testing.T) {
 	var typedNil *Config
 	for _, test := range []struct {
 		name   string
@@ -497,9 +495,9 @@ func TestConfigGetConfigRejectsInvalidTargets(t *testing.T) {
 		{"non_pointer", Config{}, false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			err := (Config{Mode: ModeMySQL}).GetConfig(test.target)
+			err := (Config{Mode: ModeMySQL}).Get(test.target)
 			if err == nil {
-				t.Fatal("GetConfig accepted an invalid target")
+				t.Fatal("Get accepted an invalid target")
 			}
 			want := i18n.T("db.config_type_is_not_match", map[string]any{
 				"engine": driverName,
@@ -509,7 +507,7 @@ func TestConfigGetConfigRejectsInvalidTargets(t *testing.T) {
 				want = i18n.T("params.params_is_not_null", map[string]any{"name": "target"})
 			}
 			if err.Error() != want {
-				t.Fatalf("GetConfig error=%q, want %q", err, want)
+				t.Fatalf("Get error=%q, want %q", err, want)
 			}
 		})
 	}

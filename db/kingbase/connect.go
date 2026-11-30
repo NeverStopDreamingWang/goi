@@ -25,7 +25,7 @@ func factory(name string, database *goi.Database) db.Engine {
 //
 // 参数:
 //   - name: string 连接配置名称
-//   - database: *goi.Database 连接管理器，通过 GetConfig 读取配置
+//   - database: *goi.Database 连接管理器，通过 Config.Get 读取配置
 //
 // 返回:
 //   - db.Engine: Mode 对应的 postgres、mysql、oracle 或 sqlserver 引擎
@@ -33,14 +33,17 @@ func factory(name string, database *goi.Database) db.Engine {
 // 说明:
 //   - 不校验 Engine 名称；底层连接仍由 database.DB() 提供，不切换驱动
 //   - 未指定模式时使用 PostgreSQL；配置读取失败或模式未知时 panic
-//   - Config 为 nil 或 nil 指针时使用默认配置，策略对象不做深拷贝
+//   - Config 为 nil 时使用默认配置；不要传入 nil 配置指针，策略对象不做深拷贝
 //   - 默认继承所选方言包的占位符、标识符和列解析策略，连接级 EngineOptions 优先覆盖
 //   - 不推断驱动版本的绑定能力；驱动要求不同占位符时，通过连接级 PlaceholderParser 配置
 //   - 模型与校验应使用返回引擎所属数据库包的接口和方法
 func ConnectDatabase(name string, database *goi.Database) db.Engine {
 	var config Config
-	if err := database.GetConfig(&config); err != nil {
-		panic(err)
+	// 空配置保留默认值，具体配置通过 Config.Get 读取。
+	if database.Config != nil {
+		if err := database.Config.Get(&config); err != nil {
+			panic(err)
+		}
 	}
 	switch config.Mode {
 	case "", ModePostgreSQL:
