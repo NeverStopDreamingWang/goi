@@ -200,6 +200,8 @@ go mod tidy
 go run ./server
 ```
 
+Generated models do not include empty migration hooks. Implement `sqlite3.BeforeMigrator` or `sqlite3.AfterMigrator` only when needed; each hook receives the migration context and the current migration's `*sqlite3.Engine`, which can be used directly to seed data. See [migration and optional hooks](../../db/README.md#迁移与可选钩子).
+
 ## Help and Common Errors
 
 ```sh

@@ -52,7 +52,8 @@ func TestDatabaseTemplatesUseContextAPI(t *testing.T) {
 		strings.Contains(modelSource, "func init()") ||
 		!strings.Contains(modelSource, `TableName: "records_my_model"`) ||
 		!strings.Contains(modelSource, `field_type:"INTEGER PRIMARY KEY AUTOINCREMENT"`) ||
-		strings.Contains(modelSource, "AUTO_INCREMENT") || strings.Contains(modelSource, " COMMENT ") {
+		strings.Contains(modelSource, "AUTO_INCREMENT") || strings.Contains(modelSource, " COMMENT ") ||
+		strings.Contains(modelSource, "MigrationsHandler") {
 		t.Fatal("model template does not use the SQLite migration API and SQL types")
 	}
 	serializerSource := serializer.Content(config)

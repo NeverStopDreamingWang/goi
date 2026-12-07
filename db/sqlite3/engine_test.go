@@ -81,11 +81,6 @@ func (userModel UserModel) ModelSet() *sqlite3.Settings {
 	}
 
 	modelSettings := &sqlite3.Settings{
-		MigrationsHandler: sqlite3.MigrationsHandler{
-			BeforeHandler: nil,      // 迁移之前处理函数
-			AfterHandler:  InitUser, // 迁移之后处理函数
-		},
-
 		TableName: "user_tb", // 设置表名
 
 		// 自定义配置
@@ -97,10 +92,8 @@ func (userModel UserModel) ModelSet() *sqlite3.Settings {
 	return modelSettings
 }
 
-// 初始化用户
-func InitUser() error {
-	sqliteDB := db.Connect[*sqlite3.Engine]("default")
-
+// AfterMigrate 在新建表后初始化用户，复用本轮迁移引擎和上下文。
+func (UserModel) AfterMigrate(ctx context.Context, engine *sqlite3.Engine) error {
 	var (
 		id              int64 = 1
 		username              = "超级管理员"
@@ -116,8 +109,7 @@ func InitUser() error {
 		Create_time: &create_Datetime,
 		Update_time: nil,
 	}
-	sqliteDB.SetModel(UserModel{})
-	_, err = sqliteDB.Insert(context.Background(), &user, false)
+	_, err = engine.Insert(ctx, &user, false)
 	if err != nil {
 		return err
 	}

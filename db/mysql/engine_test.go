@@ -80,11 +80,6 @@ func (userModel UserModel) ModelSet() *mysql.Settings {
 	}
 
 	modelSettings := &mysql.Settings{
-		MigrationsHandler: mysql.MigrationsHandler{ // 迁移时处理函数
-			BeforeHandler: nil,      // 迁移之前处理函数
-			AfterHandler:  InitUser, // 迁移之后处理函数
-		},
-
 		Schema:          "test_goi",           // 设置数据库名称
 		TableName:       "user_tb",            // 设置表名
 		Engine:          "InnoDB",             // 设置存储引擎，默认: InnoDB
@@ -110,10 +105,8 @@ func (userModel UserModel) ModelSet() *mysql.Settings {
 	return modelSettings
 }
 
-// 初始化用户
-func InitUser() error {
-	mysqlDB := db.Connect[*mysql.Engine]("default")
-
+// AfterMigrate 在新建表后初始化用户，复用本轮迁移引擎和上下文。
+func (UserModel) AfterMigrate(ctx context.Context, engine *mysql.Engine) error {
 	var (
 		id              int64 = 1
 		username              = "超级管理员"
@@ -129,8 +122,7 @@ func InitUser() error {
 		Create_time: &create_Datetime,
 		Update_time: &create_Datetime,
 	}
-	mysqlDB.SetModel(UserModel{})
-	_, err = mysqlDB.Fields("Id", "Username", "Password", "Create_time", "Update_time").Insert(context.Background(), &user, false)
+	_, err = engine.Fields("Id", "Username", "Password", "Create_time", "Update_time").Insert(ctx, &user, false)
 	if err != nil {
 		return err
 	}

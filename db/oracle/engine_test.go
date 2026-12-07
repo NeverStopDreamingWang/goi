@@ -77,10 +77,6 @@ func (userModel UserModel) ModelSet() *oracle.Settings {
 	}
 
 	modelSettings := &oracle.Settings{
-		MigrationsHandler: oracle.MigrationsHandler{
-			BeforeHandler: nil,
-			AfterHandler:  nil,
-		},
 		TableName: "USER_TB",
 		Settings: goi.Params{
 			"encrypt_fields": encryptFields,

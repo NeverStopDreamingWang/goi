@@ -92,11 +92,6 @@ type MyModel struct {
 // 设置表配置
 func (self MyModel) ModelSet() *sqlite3.Settings {
 	modelSettings := &sqlite3.Settings{
-		MigrationsHandler: sqlite3.MigrationsHandler{ // 迁移时处理函数
-			BeforeHandler: nil, // 迁移之前处理函数
-			AfterHandler:  nil, // 迁移之后处理函数
-		},
-
 		TableName: "%s", // 设置表名
 
 		Settings: goi.Params{},
@@ -104,6 +99,8 @@ func (self MyModel) ModelSet() *sqlite3.Settings {
 
 	return modelSettings
 }
+
+// 如需初始化数据，可按需实现 AfterMigrate(ctx context.Context, engine *sqlite3.Engine) error。
 `
 		return fmt.Sprintf(content, config.AppName, config.AppName+"_my_model")
 	},

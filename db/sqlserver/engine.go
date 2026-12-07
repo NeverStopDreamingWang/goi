@@ -221,11 +221,20 @@ func (engine Engine) WithTransaction(ctx context.Context, transactionFunc Transa
 //   - model: Model 数据模型
 //
 // 说明:
-//   - 会调用 SetModel 并重置查询状态，列定义由 ColumnParser 解析
+//   - 在值副本上调用 SetModel，不改变原实例的模型、查询状态和最后执行 SQL
+//   - 列定义由当前 ColumnParser 解析
 //   - Schema 取自 Settings.Schema，默认为 dbo
 //   - 表存在时直接返回，不修改现有表、不创建 Schema，也不执行回调
-//   - 建表时执行迁移前后回调；迁移或回调失败时记录日志并 panic
-func (engine *Engine) Migrate(ctx context.Context, model Model) {
+//   - 迁移或钩子失败时记录日志并 panic，不自动开启事务
+//
+// 可选接口:
+//   - model 可独立实现 BeforeMigrator 或 AfterMigrator，无需同时实现
+//   - BeforeMigrator: BeforeMigrate(ctx context.Context, engine *Engine) error，建表前调用
+//   - AfterMigrator: AfterMigrate(ctx context.Context, engine *Engine) error，新建表成功后调用
+//   - 表已存在时均不调用；钩子返回错误时停止迁移
+//   - ctx 沿用迁移上下文，engine 指向同一个迁移副本，复用当前连接和事务
+//   - 钩子为指针接收者方法时，model 需传入模型指针
+func (engine Engine) Migrate(ctx context.Context, model Model) {
 	var err error
 	engine.SetModel(model)
 	settings := engine.model.ModelSet()
@@ -277,10 +286,10 @@ func (engine *Engine) Migrate(ctx context.Context, model Model) {
 	createSQL := fmt.Sprintf("CREATE TABLE %s (\n%s\n)", engine.tableName, columnsSQL)
 
 	// 创建表
-	if settings.MigrationsHandler.BeforeHandler != nil { // 迁移之前处理
+	if hook, ok := model.(BeforeMigrator); ok { // 迁移之前处理
 		beforeMigrationMsg := i18n.T("db.before_migration")
 		goi.Log.Info(beforeMigrationMsg)
-		err = settings.MigrationsHandler.BeforeHandler()
+		err = hook.BeforeMigrate(ctx, &engine)
 		if err != nil {
 			beforeMigrationErrorMsg := i18n.T("db.before_migration_error", map[string]any{"err": err})
 			goi.Log.Error(beforeMigrationErrorMsg)
@@ -302,10 +311,10 @@ func (engine *Engine) Migrate(ctx context.Context, model Model) {
 		panic(migrationErrorMsg)
 	}
 
-	if settings.MigrationsHandler.AfterHandler != nil { // 迁移之后处理
+	if hook, ok := model.(AfterMigrator); ok { // 迁移之后处理
 		afterMigrationMsg := i18n.T("db.after_migration")
 		goi.Log.Info(afterMigrationMsg)
-		err = settings.MigrationsHandler.AfterHandler()
+		err = hook.AfterMigrate(ctx, &engine)
 		if err != nil {
 			afterMigrationErrorMsg := i18n.T("db.after_migration_error", map[string]any{"err": err})
 			goi.Log.Error(afterMigrationErrorMsg)

@@ -797,7 +797,62 @@ Goi 服务的正常停机顺序为：停止 HTTP 监听并等待在途请求、�
 
 默认编号占位符解析器沿用顺序替换规则，不做完整 SQL 词法分析；含同名运算符、字符串字面量或注释的复杂 SQL，可配置自定义解析器。使用原生编号占位符、且 SQL 中没有 `?` 时，默认解析器保留原语句。
 
-`Migrate(ctx, model)` 会调用 `SetModel` 并重置当前查询状态，只创建尚不存在的表；表已存在时不修改结构，也不执行迁移前后回调。它不提供已有表的字段变更或版本迁移能力。
+### 迁移与可选钩子
+
+`Migrate(ctx, model)` 使用值接收者，在局部 Engine 副本上调用 `SetModel` 并重置查询状态，不改变调用方实例的模型选择、条件和 `GetSQL()`。迁移后继续操作模型，应显式调用 `SetModel`，不要依赖迁移为原实例设置模型。
+
+迁移只创建尚不存在的表，不提供已有表的字段变更或版本迁移能力。表已存在时直接返回，不执行钩子。新建表的顺序是：构造建表 SQL → `BeforeMigrate` → 建表 → `AfterMigrate`。前置钩子失败不建表，建表失败不调用后置钩子；错误沿用国际化日志和 panic 处理。
+
+各原生方言包提供两个独立的可选接口，`Model` 仍只要求 `ModelSet()`，`Settings` 不再包含迁移回调配置。以 SQLite3 为例：
+
+```go
+type BeforeMigrator interface {
+	BeforeMigrate(ctx context.Context, engine *sqlite3.Engine) error
+}
+
+type AfterMigrator interface {
+	AfterMigrate(ctx context.Context, engine *sqlite3.Engine) error
+}
+```
+
+只需实现需要的钩子。例如，新建表后初始化一条记录：
+
+```go
+package migration
+
+import (
+	"context"
+
+	"github.com/NeverStopDreamingWang/goi/v3/db/sqlite3"
+)
+
+type RoleModel struct {
+	ID   *int64  `field_name:"id" field_type:"INTEGER PRIMARY KEY AUTOINCREMENT"`
+	Name *string `field_name:"name" field_type:"TEXT NOT NULL UNIQUE"`
+}
+
+func (RoleModel) ModelSet() *sqlite3.Settings {
+	return &sqlite3.Settings{TableName: "roles"}
+}
+
+var _ sqlite3.AfterMigrator = RoleModel{}
+
+func (RoleModel) AfterMigrate(ctx context.Context, engine *sqlite3.Engine) error {
+	name := "admin"
+	_, err := engine.Fields("Name").Insert(ctx, RoleModel{Name: &name}, true)
+	return err
+}
+```
+
+钩子收到传给 `Migrate` 的原始上下文和本轮局部 Engine 的地址。前后钩子共用同一个指针，连接池、当前事务和解析策略继续复用，不需要重新调用 `db.Connect`，也不会自动开启新事务。后置钩子失败不代表表已回滚；事务能力取决于调用方式和数据库。
+
+注意：
+
+- 钩子按原始 model 的动态类型判断。值接收者方法兼容模型值和指针；指针接收者方法需要通过 `Migrate(ctx, &RoleModel{})` 传入模型指针，不做反射适配。
+- 前置钩子切换模型会影响后置钩子看到的局部 Engine 状态，但不会改动已经构造的建表 SQL，也不会改变后置钩子所属的原始模型。需要操作其它模型又不影响后续钩子时，可在钩子内先执行 `other := *engine`，再对 `other` 调用 `SetModel`。
+- 这是 API 调整：原 Settings 中的迁移回调需改为模型方法；只实现后置钩子的模型不需要添加空的前置方法。Kingbase、SeaBoxSQL 使用所选原生方言的模型和钩子接口。
+
+### 统计、分页与写入约定
 
 `Page(ctx, page, pageSize)` 修改当前实例的分页设置，并执行一次 `Count`。总记录数只按当前 WHERE 统计，不受 Fields、分组、排序或分页影响；需要分组统计总数时，应自行编写对应查询。
 

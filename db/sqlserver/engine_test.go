@@ -74,10 +74,6 @@ func (userModel UserModel) ModelSet() *sqlserver.Settings {
 	}
 
 	modelSettings := &sqlserver.Settings{
-		MigrationsHandler: sqlserver.MigrationsHandler{
-			BeforeHandler: nil,
-			AfterHandler:  nil,
-		},
 		TableName: "user_tb",
 		Settings: goi.Params{
 			"encrypt_fields": encryptFields,

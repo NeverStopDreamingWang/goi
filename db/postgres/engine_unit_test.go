@@ -408,30 +408,55 @@ func TestCustomPlaceholderBuildsAndParsesEveryOperation(t *testing.T) {
 
 type migrationLifecycleModel struct {
 	Name   *string `field_name:"name" field_type:"VARCHAR(64)"`
-	before func() error
-	after  func() error
+	before func(context.Context, *Engine) error
+	after  func(context.Context, *Engine) error
 }
 
 func (model migrationLifecycleModel) ModelSet() *Settings {
 	return &Settings{
-		Schema:            "test_schema",
-		TableName:         "roles",
-		MigrationsHandler: MigrationsHandler{BeforeHandler: model.before, AfterHandler: model.after},
+		Schema:    "test_schema",
+		TableName: "roles",
 	}
+}
+
+func (model migrationLifecycleModel) BeforeMigrate(ctx context.Context, engine *Engine) error {
+	if model.before != nil {
+		return model.before(ctx, engine)
+	}
+	return nil
+}
+
+func (model migrationLifecycleModel) AfterMigrate(ctx context.Context, engine *Engine) error {
+	if model.after != nil {
+		return model.after(ctx, engine)
+	}
+	return nil
 }
 
 func TestMigrationHooksKeepTheirLifecycle(t *testing.T) {
 	engine, recorder := prepareMigrationTest(t)
+	engine = engine.Where("id = ?", int64(7))
+	engine.sql = "previous SQL"
+	original := *engine
+	ctx := context.WithValue(context.Background(), struct{}{}, "migration")
+	var migrationEngine *Engine
 	var events []string
 	model := migrationLifecycleModel{
-		before: func() error {
+		before: func(gotCtx context.Context, current *Engine) error {
+			if gotCtx != ctx || current == engine || current.DB != engine.DB || current.tx != engine.tx {
+				t.Fatal("before hook did not receive the migration context and local Engine")
+			}
+			migrationEngine = current
 			if recorder.execCount != 0 {
 				t.Fatal("before callback ran after CREATE TABLE")
 			}
 			events = append(events, "before")
 			return nil
 		},
-		after: func() error {
+		after: func(gotCtx context.Context, current *Engine) error {
+			if gotCtx != ctx || current != migrationEngine || recorder.execCtx != ctx {
+				t.Fatal("after hook did not share the migration Engine and context")
+			}
 			if recorder.execCount != 1 {
 				t.Fatal("after callback ran before CREATE TABLE")
 			}
@@ -439,13 +464,16 @@ func TestMigrationHooksKeepTheirLifecycle(t *testing.T) {
 			return nil
 		},
 	}
-	engine.Migrate(context.Background(), model)
+	engine.Migrate(ctx, model)
 	if !reflect.DeepEqual(events, []string{"before", "after"}) {
 		t.Fatalf("migration callbacks = %v", events)
 	}
+	if !reflect.DeepEqual(*engine, original) {
+		t.Fatal("Migrate changed the caller's model, query state or SQL")
+	}
 	recorder.rows = [][]driver.Value{{int64(1)}}
 	events = nil
-	engine.Migrate(context.Background(), model)
+	engine.Migrate(ctx, model)
 	if len(events) != 0 || recorder.execCount != 1 {
 		t.Fatal("existing table executed callbacks or CREATE TABLE")
 	}

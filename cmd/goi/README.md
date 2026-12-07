@@ -200,6 +200,8 @@ go mod tidy
 go run ./server
 ```
 
+生成模型不包含空的迁移钩子。需要建表前后处理时，可按需实现 `sqlite3.BeforeMigrator` 或 `sqlite3.AfterMigrator`；钩子接收迁移上下文和本轮 `*sqlite3.Engine`，可直接初始化数据。详见 [迁移与可选钩子](../../db/README.md#迁移与可选钩子)。
+
 ## 帮助和常见错误
 
 ```sh

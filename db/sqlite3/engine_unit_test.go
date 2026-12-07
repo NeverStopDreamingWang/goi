@@ -654,30 +654,55 @@ func TestCustomPlaceholderBuildsAndParsesEveryOperation(t *testing.T) {
 
 type migrationLifecycleModel struct {
 	Name   *string `field_name:"name" field_type:"VARCHAR(64)"`
-	before func() error
-	after  func() error
+	before func(context.Context, *Engine) error
+	after  func(context.Context, *Engine) error
 }
 
 func (model migrationLifecycleModel) ModelSet() *Settings {
 	return &Settings{
-		Schema:            "test_schema",
-		TableName:         "roles",
-		MigrationsHandler: MigrationsHandler{BeforeHandler: model.before, AfterHandler: model.after},
+		Schema:    "test_schema",
+		TableName: "roles",
 	}
+}
+
+func (model migrationLifecycleModel) BeforeMigrate(ctx context.Context, engine *Engine) error {
+	if model.before != nil {
+		return model.before(ctx, engine)
+	}
+	return nil
+}
+
+func (model migrationLifecycleModel) AfterMigrate(ctx context.Context, engine *Engine) error {
+	if model.after != nil {
+		return model.after(ctx, engine)
+	}
+	return nil
 }
 
 func TestMigrationHooksKeepTheirLifecycle(t *testing.T) {
 	engine, recorder := prepareMigrationTest(t)
+	engine = engine.Where("id = ?", int64(7))
+	engine.sql = "previous SQL"
+	original := *engine
+	ctx := context.WithValue(context.Background(), struct{}{}, "migration")
+	var migrationEngine *Engine
 	var events []string
 	model := migrationLifecycleModel{
-		before: func() error {
+		before: func(gotCtx context.Context, current *Engine) error {
+			if gotCtx != ctx || current == engine || current.DB != engine.DB || current.tx != engine.tx {
+				t.Fatal("before hook did not receive the migration context and local Engine")
+			}
+			migrationEngine = current
 			if recorder.execCount != 0 {
 				t.Fatal("before callback ran after CREATE TABLE")
 			}
 			events = append(events, "before")
 			return nil
 		},
-		after: func() error {
+		after: func(gotCtx context.Context, current *Engine) error {
+			if gotCtx != ctx || current != migrationEngine || recorder.execCtx != ctx {
+				t.Fatal("after hook did not share the migration Engine and context")
+			}
 			if recorder.execCount != 1 {
 				t.Fatal("after callback ran before CREATE TABLE")
 			}
@@ -685,15 +710,172 @@ func TestMigrationHooksKeepTheirLifecycle(t *testing.T) {
 			return nil
 		},
 	}
-	engine.Migrate(context.Background(), model)
+	engine.Migrate(ctx, model)
 	if !reflect.DeepEqual(events, []string{"before", "after"}) {
 		t.Fatalf("migration callbacks = %v", events)
 	}
+	if !reflect.DeepEqual(*engine, original) {
+		t.Fatal("Migrate changed the caller's model, query state or SQL")
+	}
 	recorder.rows = [][]driver.Value{{int64(1)}}
 	events = nil
-	engine.Migrate(context.Background(), model)
+	engine.Migrate(ctx, model)
 	if len(events) != 0 || recorder.execCount != 1 {
 		t.Fatal("existing table executed callbacks or CREATE TABLE")
+	}
+}
+
+type migrationBeforeOnlyModel migrationLifecycleModel
+
+func (model migrationBeforeOnlyModel) ModelSet() *Settings {
+	return migrationLifecycleModel(model).ModelSet()
+}
+
+func (model migrationBeforeOnlyModel) BeforeMigrate(ctx context.Context, engine *Engine) error {
+	return migrationLifecycleModel(model).BeforeMigrate(ctx, engine)
+}
+
+type migrationAfterOnlyModel migrationLifecycleModel
+
+func (model migrationAfterOnlyModel) ModelSet() *Settings {
+	return migrationLifecycleModel(model).ModelSet()
+}
+
+func (model migrationAfterOnlyModel) AfterMigrate(ctx context.Context, engine *Engine) error {
+	return migrationLifecycleModel(model).AfterMigrate(ctx, engine)
+}
+
+type migrationPointerHookModel migrationLifecycleModel
+
+func (model migrationPointerHookModel) ModelSet() *Settings {
+	return migrationLifecycleModel(model).ModelSet()
+}
+
+func (model *migrationPointerHookModel) AfterMigrate(ctx context.Context, engine *Engine) error {
+	return migrationLifecycleModel(*model).AfterMigrate(ctx, engine)
+}
+
+func TestMigrationHooksAreIndependentAndRespectMethodSets(t *testing.T) {
+	for _, test := range []struct {
+		name   string
+		wrap   func(migrationLifecycleModel) Model
+		before bool
+		after  bool
+	}{
+		{"none", func(m migrationLifecycleModel) Model { return engineTestModel{} }, false, false},
+		{"before only", func(m migrationLifecycleModel) Model { return migrationBeforeOnlyModel(m) }, true, false},
+		{"after only", func(m migrationLifecycleModel) Model { return migrationAfterOnlyModel(m) }, false, true},
+		{"both", func(m migrationLifecycleModel) Model { return m }, true, true},
+		{"pointer method on value", func(m migrationLifecycleModel) Model { return migrationPointerHookModel(m) }, false, false},
+		{"pointer method on pointer", func(m migrationLifecycleModel) Model {
+			value := migrationPointerHookModel(m)
+			return &value
+		}, false, true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			engine, recorder := prepareMigrationTest(t)
+			var events []string
+			model := migrationLifecycleModel{
+				before: func(context.Context, *Engine) error { events = append(events, "before"); return nil },
+				after:  func(context.Context, *Engine) error { events = append(events, "after"); return nil },
+			}
+			engine.Migrate(context.Background(), test.wrap(model))
+			var want []string
+			if test.before {
+				want = append(want, "before")
+			}
+			if test.after {
+				want = append(want, "after")
+			}
+			if recorder.execCount != 1 || !reflect.DeepEqual(events, want) {
+				t.Fatalf("CREATE count=%d, hooks=%v, want %v", recorder.execCount, events, want)
+			}
+		})
+	}
+}
+
+func TestMigrationHookAndCreateErrorsStopTheLifecycle(t *testing.T) {
+	for _, phase := range []string{"before", "create", "after"} {
+		t.Run(phase, func(t *testing.T) {
+			engine, recorder := prepareMigrationTest(t)
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			failure := errors.New("migration hook failed")
+			afterCalled := false
+			model := migrationLifecycleModel{
+				before: func(context.Context, *Engine) error {
+					if phase == "before" {
+						return failure
+					}
+					if phase == "create" {
+						cancel()
+					}
+					return nil
+				},
+				after: func(context.Context, *Engine) error { afterCalled = true; return failure },
+			}
+			var recovered any
+			func() {
+				defer func() { recovered = recover() }()
+				engine.Migrate(ctx, model)
+			}()
+			wantCreate := 0
+			wantError := failure.Error()
+			if phase == "after" {
+				wantCreate = 1
+			}
+			if phase == "create" {
+				wantError = context.Canceled.Error()
+			}
+			if recovered == nil || !strings.Contains(fmt.Sprint(recovered), wantError) ||
+				recorder.execCount != wantCreate || afterCalled != (phase == "after") {
+				t.Fatalf("panic=%v, CREATE count=%d, after=%t", recovered, recorder.execCount, afterCalled)
+			}
+		})
+	}
+}
+
+func TestMigrationHooksReuseCurrentTransaction(t *testing.T) {
+	engine, recorder := prepareMigrationTest(t)
+	ctx := context.WithValue(context.Background(), struct{}{}, "migration transaction")
+	err := engine.WithTransaction(ctx, func(current *Engine, _ ...any) error {
+		var received *Engine
+		hook := func(gotCtx context.Context, migration *Engine) error {
+			if gotCtx != ctx || migration == current || migration.DB != current.DB ||
+				migration.tx == nil || migration.tx != current.tx {
+				return errors.New("hook did not reuse the current context, pool and transaction")
+			}
+			if received != nil && migration != received {
+				return errors.New("hooks received different migration instances")
+			}
+			received = migration
+			return nil
+		}
+		current.Migrate(ctx, migrationLifecycleModel{before: hook, after: hook})
+		if received == nil {
+			return errors.New("migration hooks were not called")
+		}
+		return nil
+	})
+	if err != nil || recorder.beginCount != 1 || recorder.commitCount != 1 || recorder.rollbackCount != 0 || engine.tx != nil {
+		t.Fatalf("migration transaction: err=%v, begin/commit/rollback=%d/%d/%d", err,
+			recorder.beginCount, recorder.commitCount, recorder.rollbackCount)
+	}
+}
+
+func TestMigrationKeepsOriginalModelHooksAndPreparedDDL(t *testing.T) {
+	engine, recorder := prepareMigrationTest(t)
+	afterCalled := false
+	model := migrationLifecycleModel{
+		before: func(_ context.Context, migration *Engine) error {
+			migration.SetModel(defaultSchemaModel{})
+			return nil
+		},
+		after: func(context.Context, *Engine) error { afterCalled = true; return nil },
+	}
+	engine.Migrate(context.Background(), model)
+	if !afterCalled || !strings.HasPrefix(recorder.execQuery, "CREATE TABLE \"test_schema\".\"roles\"") {
+		t.Fatalf("original model hook or DDL changed: after=%t, SQL=%q", afterCalled, recorder.execQuery)
 	}
 }
 

@@ -80,10 +80,6 @@ func (userModel UserModel) ModelSet() *postgres.Settings {
 	}
 
 	modelSettings := &postgres.Settings{
-		MigrationsHandler: postgres.MigrationsHandler{
-			BeforeHandler: nil,
-			AfterHandler:  nil,
-		},
 		TableName: "user_tb",
 		Settings: goi.Params{
 			"encrypt_fields": encryptFields,
