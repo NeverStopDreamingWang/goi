@@ -548,7 +548,7 @@ func operationValues(configuredModel any, operationModel any, fields []string) (
 | 字段情况 | `skipNil=true` | `skipNil=false` |
 | --- | --- | --- |
 | 未被 Fields 选中 | 不写入 | 不写入 |
-| 被选中且取值为 nil | 省略该列；Update 不修改原值 | 包含该列并写入 SQL NULL |
+| 被选中且取值为 nil | 省略该列；Update 不更新数据库对应列 | 包含该列并写入 SQL NULL |
 | 被选中的非 nil 值、零值 | 写入对应值 | 写入对应值 |
 
 `skipNil` 判断的是 `ModelFieldValue` 返回的 Go 值是否等于 nil，不会提前调用 `driver.Valuer.Value`。`0`、`false`、空字符串不会被跳过；非 nil 的 `sql.Null*` 或自定义 Valuer 即使最终转换为 SQL NULL，也仍会参与写入。

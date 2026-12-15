@@ -747,7 +747,7 @@ func (engine *Engine) Exists(ctx context.Context) (bool, error) {
 // 参数:
 //   - ctx: context.Context 操作上下文，用于取消和超时控制
 //   - model: Model 待更新的模型实例
-//   - skipNil: bool nil 值的处理方式；true 时保留原值，false 时更新为 SQL NULL
+//   - skipNil: bool 是否跳过 nil 值字段；true 时跳过该字段（不更新数据库中的对应列），false 时将该列更新为 SQL NULL
 //
 // 返回:
 //   - sql.Result: 更新结果
@@ -755,7 +755,7 @@ func (engine *Engine) Exists(ctx context.Context) (bool, error) {
 //
 // 说明:
 //   - 先调用 SetModel 设置模型；Fields 可选更新字段，默认使用全部映射字段
-//   - 未选中或跳过的字段保持原值
+//   - 未选中或跳过的字段不会写入 SET 子句，数据库中的对应列保持不变
 //   - 支持普通值和指针；nil 指针按 nil 处理，0、false、空字符串正常写入
 //   - sql.Null、driver.Valuer 由 database/sql 转换，skipNil 不检查转换结果
 //   - 没有可更新字段时返回错误，不执行 SQL
