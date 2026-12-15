@@ -1,6 +1,6 @@
 package goi
 
-const version = "v3.0.6"
+const version = "v3.0.7"
 
 // Version 获取 goi 版本
 //
