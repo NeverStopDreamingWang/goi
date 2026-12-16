@@ -191,7 +191,9 @@ The generated `Validate`, `Create`, `Update`, and `Delete` methods accept `conte
 
 Callers must supply a valid model and database or transaction engine. Pass a non-nil `validatedData` to `Update` and set the model's `Id` before calling `Update` or `Delete`. The serializer does not check these values for `nil` or call `db.Connect` internally.
 
-`Update` performs partial updates: nil fields are skipped by default, while ordinary zero values are still written. To write NULL explicitly, choose fields and write rules according to your model constraints. Database errors retain their original error chain; the caller handles user-facing business messages. See the [Database Development Guide (CN)](../../db/README.md) for complete ORM behavior.
+`Create` calls `sqlite3.Validate(self, false)` to check required fields. `Update` calls `sqlite3.Validate(validatedData, true)` to skip nil pointers during partial updates. Both methods write with `skipNil=true`, omitting nil fields while keeping ordinary zero values.
+
+To write NULL explicitly, choose fields and write rules according to your model constraints. Database errors retain their original error chain. The caller handles user-facing business messages. See the [Database Development Guide (CN)](../../db/README.md) for complete ORM behavior.
 
 Projects configure SQLite by default under the connection name `default` and import the `github.com/mattn/go-sqlite3` driver. The data directory is created on the first connection. Running the generated application requires `CGO_ENABLED=1` and an available C compiler. The repository build scripts use `CGO_ENABLED=0` only for the Goi CLI, not for this SQLite application configuration.
 

@@ -156,8 +156,8 @@ func (self *MyModel) Create(ctx context.Context, db *sqlite3.Engine) error {
 		return err
 	}
 	db.SetModel(self)
-	// 显式选择插入列，省略自增主键；skipNil=true 让 nil 字段使用数据库默认处理。
-	result, err := db.Fields("Name", "CreateTime", "UpdateTime").Insert(ctx, self, true)
+	// 跳过 nil 字段，未指定 Id 时由数据库生成主键。
+	result, err := db.Insert(ctx, self, true)
 	if err != nil {
 		return fmt.Errorf("添加失败: %%w", err)
 	}
@@ -173,9 +173,12 @@ func (self *MyModel) Update(ctx context.Context, db *sqlite3.Engine, validatedDa
 	UpdateTime := goi.GetTime().Format(time.DateTime)
 	validatedData.UpdateTime = &UpdateTime
 
+	if err := sqlite3.Validate(validatedData, true); err != nil {
+		return err
+	}
 	db.SetModel(self)
-	// 部分更新：Name 为 nil 时跳过该字段（不更新数据库中的对应列），不覆盖 NOT NULL 列。
-	_, err := db.Fields("Name", "UpdateTime").Where("` + "`" + `id` + "`" + ` = ?", self.Id).Update(ctx, validatedData, true)
+	// 仅更新 validatedData 中非 nil 的映射字段。
+	_, err := db.Where("` + "`" + `id` + "`" + ` = ?", self.Id).Update(ctx, validatedData, true)
 	if err != nil {
 		return fmt.Errorf("修改失败: %%w", err)
 	}

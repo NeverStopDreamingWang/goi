@@ -62,12 +62,15 @@ func TestDatabaseTemplatesUseContextAPI(t *testing.T) {
 			t.Errorf("unexpected nil check in serializer template: %s", guard)
 		}
 	}
+	if strings.Contains(serializerSource, ".Fields(") {
+		t.Error("serializer template must use the model's mapped fields without an explicit field list")
+	}
 	for _, call := range []string{
 		"Count(ctx)",
-		`Fields("Name", "CreateTime", "UpdateTime").Insert(ctx, self, true)`,
-		`Fields("Name", "UpdateTime").Where(`,
-		"Insert(ctx, self, true)",
-		"Update(ctx, validatedData, true)",
+		"sqlite3.Validate(self, false)",
+		"db.Insert(ctx, self, true)",
+		"sqlite3.Validate(validatedData, true)",
+		"db.Where(\"`id` = ?\", self.Id).Update(ctx, validatedData, true)",
 		"Delete(ctx)",
 	} {
 		if !strings.Contains(serializerSource, call) {

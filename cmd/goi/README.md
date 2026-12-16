@@ -191,7 +191,9 @@ func main() {
 
 调用方负责传入有效的模型和数据库或事务引擎。更新时还需传入非空的 `validatedData`，更新和删除时需设置模型的 `Id`。序列化器不会检查这些值是否为 `nil`，也不会在内部调用 `db.Connect`。
 
-`Update` 是部分更新：nil 字段默认跳过，普通零值仍会写入。需要显式写入 NULL 时，应根据模型约束自行选择字段和写入规则。数据库错误保留原错误链，面向用户的业务消息由调用方处理。完整 ORM 行为见[数据库开发指南](../../db/README.md)。
+`Create` 调用 `sqlite3.Validate(self, false)` 检查必填字段。`Update` 调用 `sqlite3.Validate(validatedData, true)` 跳过 `nil` 指针，支持部分更新。两者写入时都使用 `skipNil=true`，省略 `nil` 字段，普通零值仍会写入。
+
+需要显式写入 NULL 时，应根据模型约束自行选择字段和写入规则。数据库错误保留原错误链，面向用户的业务消息由调用方处理。完整 ORM 行为见[数据库开发指南](../../db/README.md)。
 
 项目默认配置 SQLite，连接名为 `default`，并导入 `github.com/mattn/go-sqlite3` 驱动。数据目录在首次连接时创建；运行生成的应用需要 `CGO_ENABLED=1` 和可用的 C 编译器。根目录构建脚本中的 `CGO_ENABLED=0` 只用于 Goi CLI，不适用于该 SQLite 应用配置。
 
