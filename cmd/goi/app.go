@@ -122,21 +122,22 @@ import (
 	"time"
 
 	"github.com/NeverStopDreamingWang/goi/v3"
-	"github.com/NeverStopDreamingWang/goi/v3/db"
 	"github.com/NeverStopDreamingWang/goi/v3/db/sqlite3"
 )
 
-func (self MyModel) Validate(ctx context.Context) error {
+func (self MyModel) Validate(ctx context.Context, db *sqlite3.Engine) error {
+	if db == nil {
+		return errors.New("数据库连接不能为空")
+	}
 	// 自定义验证
-	sqlite3DB := db.Connect[*sqlite3.Engine]("default")
-	sqlite3DB.SetModel(self)
+	db.SetModel(self)
 
 	if self.Id != nil {
-		sqlite3DB = sqlite3DB.Where("` + "`" + `id` + "`" + ` != ?", self.Id)
+		db = db.Where("` + "`" + `id` + "`" + ` != ?", self.Id)
 	}
 
 	if self.Name != nil {
-		flag, err := sqlite3DB.Where("` + "`" + `name` + "`" + ` = ?", self.Name).Count(ctx)
+		flag, err := db.Where("` + "`" + `name` + "`" + ` = ?", self.Name).Count(ctx)
 		if err != nil {
 			return fmt.Errorf("查询数据库失败: %%w", err)
 		}
@@ -147,9 +148,12 @@ func (self MyModel) Validate(ctx context.Context) error {
 	return nil
 }
 
-func (self *MyModel) Create(ctx context.Context) error {
+func (self *MyModel) Create(ctx context.Context, db *sqlite3.Engine) error {
 	if self == nil {
 		return errors.New("待创建的模型不能为空")
+	}
+	if db == nil {
+		return errors.New("数据库连接不能为空")
 	}
 	if self.CreateTime == nil {
 		CreateTime := goi.GetTime().Format(time.DateTime)
@@ -160,10 +164,9 @@ func (self *MyModel) Create(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	sqlite3DB := db.Connect[*sqlite3.Engine]("default")
-	sqlite3DB.SetModel(self)
+	db.SetModel(self)
 	// 显式选择插入列，省略自增主键；skipNil=true 让 nil 字段使用数据库默认处理。
-	result, err := sqlite3DB.Fields("Name", "CreateTime", "UpdateTime").Insert(ctx, self, true)
+	result, err := db.Fields("Name", "CreateTime", "UpdateTime").Insert(ctx, self, true)
 	if err != nil {
 		return fmt.Errorf("添加失败: %%w", err)
 	}
@@ -175,9 +178,12 @@ func (self *MyModel) Create(ctx context.Context) error {
 	return nil
 }
 
-func (self *MyModel) Update(ctx context.Context, validatedData *MyModel) error {
+func (self *MyModel) Update(ctx context.Context, db *sqlite3.Engine, validatedData *MyModel) error {
 	if self == nil {
 		return errors.New("待更新的模型不能为空")
+	}
+	if db == nil {
+		return errors.New("数据库连接不能为空")
 	}
 	if validatedData == nil {
 		return errors.New("更新数据不能为空")
@@ -188,10 +194,9 @@ func (self *MyModel) Update(ctx context.Context, validatedData *MyModel) error {
 	UpdateTime := goi.GetTime().Format(time.DateTime)
 	validatedData.UpdateTime = &UpdateTime
 
-	sqlite3DB := db.Connect[*sqlite3.Engine]("default")
-	sqlite3DB.SetModel(self)
-	// 部分更新：Name 为 nil 时保留原值，不覆盖 NOT NULL 列。
-	_, err := sqlite3DB.Fields("Name", "UpdateTime").Where("` + "`" + `id` + "`" + ` = ?", self.Id).Update(ctx, validatedData, true)
+	db.SetModel(self)
+	// 部分更新：Name 为 nil 时跳过该字段（不更新数据库中的对应列），不覆盖 NOT NULL 列。
+	_, err := db.Fields("Name", "UpdateTime").Where("` + "`" + `id` + "`" + ` = ?", self.Id).Update(ctx, validatedData, true)
 	if err != nil {
 		return fmt.Errorf("修改失败: %%w", err)
 	}
@@ -200,13 +205,15 @@ func (self *MyModel) Update(ctx context.Context, validatedData *MyModel) error {
 	return nil
 }
 
-func (self MyModel) Delete(ctx context.Context) error {
+func (self MyModel) Delete(ctx context.Context, db *sqlite3.Engine) error {
+	if db == nil {
+		return errors.New("数据库连接不能为空")
+	}
 	if self.Id == nil {
 		return errors.New("待删除模型的 ID 不能为空")
 	}
-	sqlite3DB := db.Connect[*sqlite3.Engine]("default")
-	sqlite3DB.SetModel(self)
-	_, err := sqlite3DB.Where("` + "`" + `id` + "`" + ` = ?", self.Id).Delete(ctx)
+	db.SetModel(self)
+	_, err := db.Where("` + "`" + `id` + "`" + ` = ?", self.Id).Delete(ctx)
 	if err != nil {
 		return fmt.Errorf("删除失败: %%w", err)
 	}

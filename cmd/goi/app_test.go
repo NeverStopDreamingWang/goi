@@ -80,6 +80,18 @@ func TestSerializerMethodsPassContextToORM(t *testing.T) {
 	if strings.Contains(content, "context.Background()") || strings.Contains(content, "context.TODO()") {
 		t.Fatal("serializer must use the caller's context")
 	}
+	if strings.Contains(content, "db.Connect") {
+		t.Fatal("serializer must receive db from the caller instead of calling db.Connect")
+	}
+	for _, item := range file.Imports {
+		importPath, err := strconv.Unquote(item.Path.Value)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if importPath == "github.com/NeverStopDreamingWang/goi/v3/db" {
+			t.Fatal("serializer must not import db package for connection initialization")
+		}
+	}
 	methods := make(map[string]*ast.FuncDecl)
 	for _, declaration := range file.Decls {
 		if method, ok := declaration.(*ast.FuncDecl); ok && method.Recv != nil {
@@ -89,16 +101,20 @@ func TestSerializerMethodsPassContextToORM(t *testing.T) {
 	for _, test := range []struct {
 		method    string
 		operation string
+		paramCnt  int
 	}{
-		{"Validate", "Count"},
-		{"Create", "Insert"},
-		{"Update", "Update"},
-		{"Delete", "Delete"},
+		{"Validate", "Count", 2},
+		{"Create", "Insert", 2},
+		{"Update", "Update", 3},
+		{"Delete", "Delete", 2},
 	} {
 		t.Run(test.method, func(t *testing.T) {
 			method := methods[test.method]
-			if method == nil || method.Type.Params.NumFields() == 0 {
-				t.Fatal("method is missing a context parameter")
+			if method == nil {
+				t.Fatalf("missing method %s", test.method)
+			}
+			if method.Type.Params.NumFields() != test.paramCnt {
+				t.Fatalf("method parameter count = %d, want %d", method.Type.Params.NumFields(), test.paramCnt)
 			}
 			parameter := method.Type.Params.List[0]
 			parameterType, ok := parameter.Type.(*ast.SelectorExpr)
@@ -107,6 +123,19 @@ func TestSerializerMethodsPassContextToORM(t *testing.T) {
 			}
 			if qualifier, ok := parameterType.X.(*ast.Ident); !ok || qualifier.Name != "context" {
 				t.Fatal("context parameter must use context.Context")
+			}
+
+			dbParam := method.Type.Params.List[1]
+			dbStar, ok := dbParam.Type.(*ast.StarExpr)
+			if !ok || len(dbParam.Names) != 1 || dbParam.Names[0].Name != "db" {
+				t.Fatal("second parameter must be db *sqlite3.Engine")
+			}
+			dbType, ok := dbStar.X.(*ast.SelectorExpr)
+			if !ok || dbType.Sel.Name != "Engine" {
+				t.Fatal("second parameter must be db *sqlite3.Engine")
+			}
+			if qualifier, ok := dbType.X.(*ast.Ident); !ok || qualifier.Name != "sqlite3" {
+				t.Fatal("db parameter must use *sqlite3.Engine")
 			}
 
 			calls := 0

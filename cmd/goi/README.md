@@ -187,7 +187,7 @@ func main() {
 
 ## 上下文和数据库
 
-生成的 `Validate`、`Create`、`Update`、`Delete` 方法接收 `context.Context`，并将它传给 ORM。HTTP 处理程序应传入 `request.Object.Context()`，不要用 `context.Background()` 替换请求上下文；上面 main 中的后台上下文仅用于启动阶段迁移。
+生成的 `Validate`、`Create`、`Update`、`Delete` 方法接收 `context.Context` 和 `*sqlite3.Engine`（`db`），并将上下文传给 ORM，不在序列化器内部调用 `db.Connect`。外部调用时由调用方初始化数据库连接或传入事务引擎；HTTP 处理程序应传入 `request.Object.Context()`，不要用 `context.Background()` 替换请求上下文；上面 main 中的后台上下文仅用于启动阶段迁移。
 
 `Update` 是部分更新：nil 字段默认跳过，普通零值仍会写入。需要显式写入 NULL 时，应根据模型约束自行选择字段和写入规则。数据库错误保留原错误链，面向用户的业务消息由调用方处理。完整 ORM 行为见[数据库开发指南](../../db/README.md)。
 

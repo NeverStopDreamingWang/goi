@@ -186,20 +186,24 @@ func TestGeneratedSerializer(t *testing.T) {
 	Migrate(context.Background())
 	name := "original"
 	model := &MyModel{Name: &name}
-	if err := model.Create(context.Background()); err != nil { t.Fatal(err) }
+	if err := model.Validate(context.Background(), nil); err == nil { t.Fatal("nil db validate was accepted") }
+	if err := model.Create(context.Background(), nil); err == nil { t.Fatal("nil db create was accepted") }
+	if err := model.Create(context.Background(), engine); err != nil { t.Fatal(err) }
 	if model.Id == nil { t.Fatal("insert did not return an ID") }
-	if err := model.Update(context.Background(), nil); err == nil { t.Fatal("nil update was accepted") }
-	if err := model.Update(context.Background(), &MyModel{}); err != nil { t.Fatal(err) }
+	if err := model.Update(context.Background(), nil, &MyModel{}); err == nil { t.Fatal("nil db update was accepted") }
+	if err := model.Update(context.Background(), engine, nil); err == nil { t.Fatal("nil update was accepted") }
+	if err := model.Update(context.Background(), engine, &MyModel{}); err != nil { t.Fatal(err) }
+	if err := model.Delete(context.Background(), nil); err == nil { t.Fatal("nil db delete was accepted") }
 	var saved MyModel
 	if err := engine.SetModel(MyModel{}).Where("id = ?", model.Id).First(context.Background(), &saved); err != nil { t.Fatal(err) }
 	if saved.Name == nil || *saved.Name != name { t.Fatal("partial update overwrote the omitted NOT NULL field") }
 	canceled, cancel := context.WithCancel(context.Background())
 	cancel()
 	for operation, run := range map[string]func() error{
-		"validate": func() error { return model.Validate(canceled) },
-		"create": func() error { return (&MyModel{Name: &name}).Create(canceled) },
-		"update": func() error { return model.Update(canceled, &MyModel{Name: &name}) },
-		"delete": func() error { return model.Delete(canceled) },
+		"validate": func() error { return model.Validate(canceled, engine) },
+		"create": func() error { return (&MyModel{Name: &name}).Create(canceled, engine) },
+		"update": func() error { return model.Update(canceled, engine, &MyModel{Name: &name}) },
+		"delete": func() error { return model.Delete(canceled, engine) },
 	} {
 		if err := run(); !errors.Is(err, context.Canceled) { t.Errorf("%s lost context cancellation: %v", operation, err) }
 	}
