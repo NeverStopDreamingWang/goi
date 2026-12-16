@@ -187,7 +187,9 @@ Default routes and table names use the final application name: `path/myapp` uses
 
 ## Context and Database
 
-The generated `Validate`, `Create`, `Update`, and `Delete` methods accept `context.Context` and `*sqlite3.Engine` (`db`), pass the context to the ORM, and do not call `db.Connect` inside the serializer. Callers initialize and pass the database connection or transaction engine from outside; HTTP handlers should pass `request.Object.Context()` instead of replacing the request context with `context.Background()`. The background context in the main function above is only for startup migrations.
+The generated `Validate`, `Create`, `Update`, and `Delete` methods accept `context.Context` and `*sqlite3.Engine` (`db`) and pass the context to the ORM. HTTP handlers should pass `request.Object.Context()`. The main function above uses `context.Background()` only for startup migrations.
+
+Callers must supply a valid model and database or transaction engine. Pass a non-nil `validatedData` to `Update` and set the model's `Id` before calling `Update` or `Delete`. The serializer does not check these values for `nil` or call `db.Connect` internally.
 
 `Update` performs partial updates: nil fields are skipped by default, while ordinary zero values are still written. To write NULL explicitly, choose fields and write rules according to your model constraints. Database errors retain their original error chain; the caller handles user-facing business messages. See the [Database Development Guide (CN)](../../db/README.md) for complete ORM behavior.
 

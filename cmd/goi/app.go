@@ -126,9 +126,6 @@ import (
 )
 
 func (self MyModel) Validate(ctx context.Context, db *sqlite3.Engine) error {
-	if db == nil {
-		return errors.New("数据库连接不能为空")
-	}
 	// 自定义验证
 	db.SetModel(self)
 
@@ -149,12 +146,6 @@ func (self MyModel) Validate(ctx context.Context, db *sqlite3.Engine) error {
 }
 
 func (self *MyModel) Create(ctx context.Context, db *sqlite3.Engine) error {
-	if self == nil {
-		return errors.New("待创建的模型不能为空")
-	}
-	if db == nil {
-		return errors.New("数据库连接不能为空")
-	}
 	if self.CreateTime == nil {
 		CreateTime := goi.GetTime().Format(time.DateTime)
 		self.CreateTime = &CreateTime
@@ -179,18 +170,6 @@ func (self *MyModel) Create(ctx context.Context, db *sqlite3.Engine) error {
 }
 
 func (self *MyModel) Update(ctx context.Context, db *sqlite3.Engine, validatedData *MyModel) error {
-	if self == nil {
-		return errors.New("待更新的模型不能为空")
-	}
-	if db == nil {
-		return errors.New("数据库连接不能为空")
-	}
-	if validatedData == nil {
-		return errors.New("更新数据不能为空")
-	}
-	if self.Id == nil {
-		return errors.New("待更新模型的 ID 不能为空")
-	}
 	UpdateTime := goi.GetTime().Format(time.DateTime)
 	validatedData.UpdateTime = &UpdateTime
 
@@ -206,12 +185,6 @@ func (self *MyModel) Update(ctx context.Context, db *sqlite3.Engine, validatedDa
 }
 
 func (self MyModel) Delete(ctx context.Context, db *sqlite3.Engine) error {
-	if db == nil {
-		return errors.New("数据库连接不能为空")
-	}
-	if self.Id == nil {
-		return errors.New("待删除模型的 ID 不能为空")
-	}
 	db.SetModel(self)
 	_, err := db.Where("` + "`" + `id` + "`" + ` = ?", self.Id).Delete(ctx)
 	if err != nil {

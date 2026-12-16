@@ -57,6 +57,11 @@ func TestDatabaseTemplatesUseContextAPI(t *testing.T) {
 		t.Fatal("model template does not use the SQLite migration API and SQL types")
 	}
 	serializerSource := serializer.Content(config)
+	for _, guard := range []string{"db == nil", "self == nil", "validatedData == nil", "self.Id == nil"} {
+		if strings.Contains(serializerSource, guard) {
+			t.Errorf("unexpected nil check in serializer template: %s", guard)
+		}
+	}
 	for _, call := range []string{
 		"Count(ctx)",
 		`Fields("Name", "CreateTime", "UpdateTime").Insert(ctx, self, true)`,

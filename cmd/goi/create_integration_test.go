@@ -183,21 +183,20 @@ func TestGeneratedSerializer(t *testing.T) {
 	var exists int
 	err := engine.QueryRow("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", (MyModel{}).ModelSet().TableName).Scan(&exists)
 	if !errors.Is(err, sql.ErrNoRows) { t.Fatalf("app import unexpectedly migrated its table: %v", err) }
-	Migrate(context.Background())
+	ctx := context.Background()
+	Migrate(ctx)
 	name := "original"
 	model := &MyModel{Name: &name}
-	if err := model.Validate(context.Background(), nil); err == nil { t.Fatal("nil db validate was accepted") }
-	if err := model.Create(context.Background(), nil); err == nil { t.Fatal("nil db create was accepted") }
-	if err := model.Create(context.Background(), engine); err != nil { t.Fatal(err) }
+	if err := model.Validate(ctx, engine); err != nil { t.Fatal(err) }
+	if err := model.Create(ctx, engine); err != nil { t.Fatal(err) }
 	if model.Id == nil { t.Fatal("insert did not return an ID") }
-	if err := model.Update(context.Background(), nil, &MyModel{}); err == nil { t.Fatal("nil db update was accepted") }
-	if err := model.Update(context.Background(), engine, nil); err == nil { t.Fatal("nil update was accepted") }
-	if err := model.Update(context.Background(), engine, &MyModel{}); err != nil { t.Fatal(err) }
-	if err := model.Delete(context.Background(), nil); err == nil { t.Fatal("nil db delete was accepted") }
+	if err := model.Validate(ctx, engine); err != nil { t.Fatalf("record matched itself: %v", err) }
+	if err := (MyModel{Name: &name}).Validate(ctx, engine); err == nil { t.Fatal("duplicate name was accepted") }
+	if err := model.Update(ctx, engine, &MyModel{}); err != nil { t.Fatal(err) }
 	var saved MyModel
-	if err := engine.SetModel(MyModel{}).Where("id = ?", model.Id).First(context.Background(), &saved); err != nil { t.Fatal(err) }
+	if err := engine.SetModel(MyModel{}).Where("id = ?", model.Id).First(ctx, &saved); err != nil { t.Fatal(err) }
 	if saved.Name == nil || *saved.Name != name { t.Fatal("partial update overwrote the omitted NOT NULL field") }
-	canceled, cancel := context.WithCancel(context.Background())
+	canceled, cancel := context.WithCancel(ctx)
 	cancel()
 	for operation, run := range map[string]func() error{
 		"validate": func() error { return model.Validate(canceled, engine) },
@@ -206,6 +205,10 @@ func TestGeneratedSerializer(t *testing.T) {
 		"delete": func() error { return model.Delete(canceled, engine) },
 	} {
 		if err := run(); !errors.Is(err, context.Canceled) { t.Errorf("%s lost context cancellation: %v", operation, err) }
+	}
+	if err := model.Delete(ctx, engine); err != nil { t.Fatal(err) }
+	if found, err := engine.SetModel(MyModel{}).Where("id = ?", model.Id).Exists(ctx); err != nil || found {
+		t.Fatalf("record after delete: found=%v, err=%v", found, err)
 	}
 }
 `
