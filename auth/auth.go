@@ -2,6 +2,7 @@ package auth
 
 import (
 	"crypto/rand"
+	"crypto/subtle"
 	"errors"
 
 	"github.com/NeverStopDreamingWang/goi/v3/crypto/pbkdf2_sha256"
@@ -62,6 +63,8 @@ func CheckPassword(password, encoded string) bool {
 	// 使用相同的盐值和迭代次数加密待验证的密码
 	encoded_2 := pbkdf2_sha256.Encode(password, Info.Salt, Info.Iterations)
 
-	// 比较两个加密结果是否相同
-	return encoded == encoded_2
+	return subtle.ConstantTimeCompare(
+		[]byte(encoded),
+		[]byte(encoded_2),
+	) == 1
 }
