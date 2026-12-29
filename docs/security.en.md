@@ -41,7 +41,9 @@ pbkdf2_sha256$iterations$base64(salt)$base64(hash)
 | `auth.MakePassword(password)` | Returns an error for an empty password; otherwise returns a string containing the algorithm, iterations, salt, and hash. |
 | `auth.CheckPassword(password, encoded)` | Parses the stored value, recomputes with its salt and iteration count, and compares the result. Parsing failures and mismatches return false. |
 
-Verification cost comes from the iteration count in `encoded`. Use controlled server-side stored values rather than accepting a complete encoded hash from the client as the verification parameter. The implementation does not automatically rehash, upgrade iteration counts, or enforce password strength, and does not promise a constant-time string comparison.
+In the final step, `auth.CheckPassword` uses [`subtle.ConstantTimeCompare`](https://pkg.go.dev/crypto/subtle#ConstantTimeCompare) to compare the stored and recomputed encodings. For equal-length inputs, comparison time is independent of their contents. If the lengths differ, the comparison function immediately returns `0` to indicate a mismatch.
+
+Verification cost comes from the iteration count in `encoded`. Use controlled server-side stored values rather than accepting a complete encoded hash from the client as the verification parameter. The implementation does not automatically rehash, upgrade iteration counts, or enforce password strength.
 
 The lower-level encoding and decoding APIs are in [crypto/pbkdf2_sha256](../crypto/pbkdf2_sha256/hashers.go). Direct callers manage their own argument constraints and formats.
 

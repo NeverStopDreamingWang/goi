@@ -41,7 +41,9 @@ pbkdf2_sha256$iterations$base64(salt)$base64(hash)
 | `auth.MakePassword(password)` | 空密码返回 error；成功返回包含算法、迭代数、盐和哈希的字符串。 |
 | `auth.CheckPassword(password, encoded)` | 解析存储值、按其中的盐和迭代数重新计算，再比较结果；解析失败或不匹配返回 false。 |
 
-验证工作量来自 `encoded` 中的迭代数，因此它应来自受控的服务端存储，不要直接接收客户端提供的完整哈希格式作为验证参数。当前没有自动重哈希、迭代升级或密码强度策略，也没有常量时间字符串比较的实现保证。
+`auth.CheckPassword` 在最后一步使用 [`subtle.ConstantTimeCompare`](https://pkg.go.dev/crypto/subtle#ConstantTimeCompare) 比较存储的编码值和重新计算的编码值。两者等长时，比较耗时与内容无关。长度不同时，比较函数立即返回 `0`，表示不匹配。
+
+验证工作量来自 `encoded` 中的迭代数，因此它应来自受控的服务端存储，不要直接接收客户端提供的完整哈希格式作为验证参数。当前没有自动重哈希、迭代升级或密码强度策略。
 
 底层编码和解析位于 [crypto/pbkdf2_sha256](../crypto/pbkdf2_sha256/hashers.go)；直接使用底层方法时，调用方还需负责参数约束和格式管理。
 
