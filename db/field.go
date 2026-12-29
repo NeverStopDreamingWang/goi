@@ -37,8 +37,8 @@ func ModelFields(modelValue reflect.Value, parser ColumnParser) ([]string, []str
 //   - fieldName: string 结构体字段名
 //
 // 返回:
-//   - any: 原始字段值，nil 指针返回 nil
-//   - bool: 字段是否存在且可读取；nil 指针仍返回 true
+//   - any: 原始字段值，值为 nil 的指针、map 和切片统一返回 nil
+//   - bool: 字段是否存在且可读取，字段值为 nil 时仍返回 true
 //
 // 说明:
 //   - 字段不存在或不可读取时返回 nil, false
@@ -49,8 +49,11 @@ func ModelFieldValue(modelValue reflect.Value, fieldName string) (any, bool) {
 	if !field.IsValid() || !field.CanInterface() {
 		return nil, false
 	}
-	if field.Kind() == reflect.Ptr && field.IsNil() {
-		return nil, true
+	switch field.Kind() {
+	case reflect.Ptr, reflect.Map, reflect.Slice:
+		if field.IsNil() {
+			return nil, true
+		}
 	}
 	return field.Interface(), true
 }

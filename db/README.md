@@ -511,11 +511,11 @@ orm.Select(ctx, ...)：解析模型 → 准备结果回调 → 构建 SQL → �
 | 字段状态 | 返回值 | 内置 ORM 的写入行为 |
 | --- | --- | --- |
 | 不存在或不可读取 | `nil, false` | 同时跳过该列及其参数 |
-| 合法的 nil 指针 | `nil, true` | `skipNil=false` 时写 NULL，`true` 时跳过 |
+| 值为 nil 的指针、map 或切片 | `nil, true` | `skipNil=false` 时写 NULL，`true` 时跳过 |
 | 非 nil 指针 | 原指针、`true` | 交给 `database/sql` 转换，保留指针接收者的 `driver.Valuer` |
 | 普通值，包括零值 | 原值、`true` | 写入对应值，不自动省略零值 |
 
-该方法先检查反射字段是否有效、是否可转换为接口值，再把 nil 指针统一为真正的 nil 参数。它不手动解引用非 nil 指针，也不提前调用 `driver.Valuer.Value`。自定义写入逻辑可以这样复用：
+该方法先检查字段是否存在且可读取，再将值为 nil 的指针、map 和切片统一返回为 `nil`。非 nil 字段保留原值，不解引用指针，也不提前调用 `driver.Valuer.Value`。自定义写入逻辑可以这样复用：
 
 ```go
 func operationValues(configuredModel any, operationModel any, fields []string) ([]any, error) {
@@ -551,7 +551,7 @@ func operationValues(configuredModel any, operationModel any, fields []string) (
 | 被选中且取值为 nil | 省略该列；Update 不更新数据库对应列 | 包含该列并写入 SQL NULL |
 | 被选中的非 nil 值、零值 | 写入对应值 | 写入对应值 |
 
-`skipNil` 判断的是 `ModelFieldValue` 返回的 Go 值是否等于 nil，不会提前调用 `driver.Valuer.Value`。`0`、`false`、空字符串不会被跳过；非 nil 的 `sql.Null*` 或自定义 Valuer 即使最终转换为 SQL NULL，也仍会参与写入。
+`skipNil` 判断的是 `ModelFieldValue` 返回的 Go 值是否等于 nil，不会提前调用 `driver.Valuer.Value`。`0`、`false`、空字符串以及非 nil 的空 map 和空切片都不会被跳过。非 nil 的 `sql.Null*` 或自定义 Valuer 即使最终转换为 SQL NULL，也仍会参与写入。
 
 例如，`orm.Fields("Name").Where("id = ?", id).Update(ctx, UserModel{Name: nil}, false)` 只把 Name 列置为 NULL；把最后一个参数改为 `true` 则跳过 Name。若跳过后没有任何可更新字段，`Update` 返回无可更新字段错误，不执行 SQL。
 
@@ -856,7 +856,7 @@ func (RoleModel) AfterMigrate(ctx context.Context, engine *sqlite3.Engine) error
 
 `Page(ctx, page, pageSize)` 修改当前实例的分页设置，并执行一次 `Count`。总记录数只按当前 WHERE 统计，不受 Fields、分组、排序或分页影响；需要分组统计总数时，应自行编写对应查询。
 
-`Insert` 的实际列列表为空时（例如调用 `Fields()`，或 `skipNil=true` 后所有字段都被跳过），框架不额外处理，仍将 `INSERT INTO ... () VALUES ()` 交给数据库执行；该语句是否合法由数据库判断。`skipNil=false` 时，选中的 nil 指针会分别绑定为 NULL。需要执行默认值行插入时，请通过 `ExecuteContext` 自行编写对应方言 SQL。相关模拟驱动单元测试只检查框架转交的 SQL，不表示各数据库接受该语法。
+`Insert` 的实际列列表为空时（例如调用 `Fields()`，或 `skipNil=true` 后所有字段都被跳过），框架不额外处理，仍将 `INSERT INTO ... () VALUES ()` 交给数据库执行；该语句是否合法由数据库判断。`skipNil=false` 时，选中且取值为 nil 的字段会绑定为 NULL。需要执行默认值行插入时，请通过 `ExecuteContext` 自行编写对应方言 SQL。相关模拟驱动单元测试只检查框架转交的 SQL，不表示各数据库接受该语法。
 
 字段验证保持方言语义：PostgreSQL 的 VARCHAR 按字符计数；Oracle 区分 VARCHAR2 的 BYTE/CHAR 与 NVARCHAR2；SQL Server 区分 VARCHAR 字节数与 NVARCHAR 的 UTF-16 代码单元；SQLite 不额外强制 VARCHAR 长度。Schema 不由迁移自动创建，SQLite 的附加数据库也需要调用方预先建立。SQLite 的 ATTACH 作用于物理连接，使用连接池时还需保证执行相关查询的连接已经附加该数据库。
 

@@ -72,6 +72,33 @@ func TestModelFieldValue(t *testing.T) {
 	}
 }
 
+func TestModelFieldValueCollections(t *testing.T) {
+	type jsonMap map[string]any
+	modelValue := reflect.ValueOf(struct {
+		NilMap     jsonMap
+		EmptyMap   jsonMap
+		NilSlice   []byte
+		EmptySlice []byte
+	}{EmptyMap: jsonMap{}, EmptySlice: []byte{}})
+	tests := []struct {
+		fieldName string
+		want      any
+	}{
+		{fieldName: "NilMap", want: nil},
+		{fieldName: "EmptyMap", want: jsonMap{}},
+		{fieldName: "NilSlice", want: nil},
+		{fieldName: "EmptySlice", want: []byte{}},
+	}
+	for _, test := range tests {
+		t.Run(test.fieldName, func(t *testing.T) {
+			value, ok := ModelFieldValue(modelValue, test.fieldName)
+			if !ok || !reflect.DeepEqual(value, test.want) {
+				t.Fatalf("ModelFieldValue(%q) = (%#v, %t), want (%#v, true)", test.fieldName, value, ok, test.want)
+			}
+		})
+	}
+}
+
 func TestModelFieldValueSQLParameterConversion(t *testing.T) {
 	number := int64(7)
 	valuer := fieldTestValuer("custom")
